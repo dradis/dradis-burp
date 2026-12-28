@@ -1,3 +1,6 @@
+[v#.#.#] ([month] [YYYY])
+  - Speed up HTML report imports
+
 v5.5.0 (November 2026)
   - No changes
 

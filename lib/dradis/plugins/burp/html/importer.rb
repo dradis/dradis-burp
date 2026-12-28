@@ -35,6 +35,7 @@ module Dradis::Plugins::Burp
           return false
         end
 
+        @spans_by_id = @doc.xpath('//span[@id]').group_by { |span| span['id'] }
         issue_headers.each do |header|
           issue_id = header.attr('id')
           html     = extract_html_fragment_for(issue_id)
@@ -69,7 +70,10 @@ module Dradis::Plugins::Burp
         # where:
         #   X is the issue index
         #   Y is the evidence index
-        evidence_headers = html_issue.xpath(
+        #
+        # Query the document once. NodeSet#xpath would repeat this document-wide
+        # search for every element in the issue.
+        evidence_headers = @doc.xpath(
           "//span[contains(@class, 'BODH1') and starts-with(@id, '#{issue_id}.')]"
         )
 
@@ -127,6 +131,25 @@ module Dradis::Plugins::Burp
                   else
                     id.to_i + 1
                   end
+
+        # Walk just this section on reports with unique span IDs. Preserve the
+        # existing XPath behavior for duplicate IDs or non-sibling boundaries.
+        if @spans_by_id
+          starts = @spans_by_id[id]
+          return nil unless starts
+
+          ends = @spans_by_id[next_id.to_s]
+          ends ||= @spans_by_id[(id.to_i + 1).to_s] if /\d+\.\d+/ =~ id
+          if starts.one? && (!ends || ends.one?)
+            nodes = [starts.first]
+            cursor = starts.first.next_element
+            while cursor && cursor != ends&.first
+              nodes << cursor
+              cursor = cursor.next_element
+            end
+            return Nokogiri::XML::NodeSet.new(@doc, nodes) if !ends || cursor
+          end
+        end
 
         start_element = @doc.xpath("//span[@id='#{id}']")
         return nil if start_element.empty?
