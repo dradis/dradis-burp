@@ -69,7 +69,10 @@ module Dradis::Plugins::Burp
         # where:
         #   X is the issue index
         #   Y is the evidence index
-        evidence_headers = html_issue.xpath(
+        #
+        # Query the document once. NodeSet#xpath would repeat this document-wide
+        # search for every element in the issue.
+        evidence_headers = @doc.xpath(
           "//span[contains(@class, 'BODH1') and starts-with(@id, '#{issue_id}.')]"
         )
 
@@ -128,20 +131,29 @@ module Dradis::Plugins::Burp
                     id.to_i + 1
                   end
 
-        start_element = @doc.xpath("//span[@id='#{id}']")
-        return nil if start_element.empty?
+        start = spans_by_id[id]&.first
+        return nil unless start
 
-        ending_element = @doc.xpath("//span[@id='#{next_id}']")
-        if ending_element.empty? && /\d+\.\d+/ =~ id
-          next_id = id.split('.')[0].to_i + 1
-          ending_element = @doc.xpath("//span[@id='#{next_id}']")
+        ending = spans_by_id[next_id.to_s]
+        ending ||= spans_by_id[(id.to_i + 1).to_s] if /\d+\.\d+/ =~ id
+        ending = ending&.first
+
+        # Sections are flat lists of siblings, so walk from this header to the
+        # next one. Selecting the range with XPath rescans the document.
+        nodes  = [start]
+        cursor = start.next_element
+        while cursor && cursor != ending
+          nodes << cursor
+          cursor = cursor.next_element
         end
 
-        xpath = "//*[preceding-sibling::span[@id='#{id}']"
-        xpath += " and following-sibling::span[@id='#{next_id}']" unless ending_element.empty?
-        xpath += ']'
+        Nokogiri::XML::NodeSet.new(@doc, nodes)
+      end
 
-        start_element + @doc.xpath(xpath)
+      private
+
+      def spans_by_id
+        @spans_by_id ||= @doc.xpath('//span[@id]').group_by { |span| span['id'] }
       end
     end
   end
