@@ -35,7 +35,6 @@ module Dradis::Plugins::Burp
           return false
         end
 
-        @spans_by_id = @doc.xpath('//span[@id]').group_by { |span| span['id'] }
         issue_headers.each do |header|
           issue_id = header.attr('id')
           html     = extract_html_fragment_for(issue_id)
@@ -132,39 +131,29 @@ module Dradis::Plugins::Burp
                     id.to_i + 1
                   end
 
-        # Walk just this section on reports with unique span IDs. Preserve the
-        # existing XPath behavior for duplicate IDs or non-sibling boundaries.
-        if @spans_by_id
-          starts = @spans_by_id[id]
-          return nil unless starts
+        start = spans_by_id[id]&.first
+        return nil unless start
 
-          ends = @spans_by_id[next_id.to_s]
-          ends ||= @spans_by_id[(id.to_i + 1).to_s] if /\d+\.\d+/ =~ id
-          if starts.one? && (!ends || ends.one?)
-            nodes = [starts.first]
-            cursor = starts.first.next_element
-            while cursor && cursor != ends&.first
-              nodes << cursor
-              cursor = cursor.next_element
-            end
-            return Nokogiri::XML::NodeSet.new(@doc, nodes) if !ends || cursor
-          end
+        ending = spans_by_id[next_id.to_s]
+        ending ||= spans_by_id[(id.to_i + 1).to_s] if /\d+\.\d+/ =~ id
+        ending = ending&.first
+
+        # Sections are flat lists of siblings, so walk from this header to the
+        # next one. Selecting the range with XPath rescans the document.
+        nodes  = [start]
+        cursor = start.next_element
+        while cursor && cursor != ending
+          nodes << cursor
+          cursor = cursor.next_element
         end
 
-        start_element = @doc.xpath("//span[@id='#{id}']")
-        return nil if start_element.empty?
+        Nokogiri::XML::NodeSet.new(@doc, nodes)
+      end
 
-        ending_element = @doc.xpath("//span[@id='#{next_id}']")
-        if ending_element.empty? && /\d+\.\d+/ =~ id
-          next_id = id.split('.')[0].to_i + 1
-          ending_element = @doc.xpath("//span[@id='#{next_id}']")
-        end
+      private
 
-        xpath = "//*[preceding-sibling::span[@id='#{id}']"
-        xpath += " and following-sibling::span[@id='#{next_id}']" unless ending_element.empty?
-        xpath += ']'
-
-        start_element + @doc.xpath(xpath)
+      def spans_by_id
+        @spans_by_id ||= @doc.xpath('//span[@id]').group_by { |span| span['id'] }
       end
     end
   end

@@ -132,15 +132,13 @@ describe 'Burp upload plugin' do
         ])
       end
 
-      it 'falls back to XPath when span IDs are duplicated' do
+      it 'ends at the first match when the next issue ID is duplicated' do
         issues, = import_html(
           issue_html(1) + evidence_html('1.1') +
           issue_html(2) + evidence_html('2.1') + issue_html(2)
         )
 
-        expect(bodies(issues.first)).to eq(
-          %w[issue-body-1 evidence-body-1.1 issue-body-2 evidence-body-2.1]
-        )
+        expect(bodies(issues.first)).to eq(%w[issue-body-1 evidence-body-1.1])
       end
     end
   end
